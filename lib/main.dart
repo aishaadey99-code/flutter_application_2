@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
@@ -148,6 +149,7 @@ class _LoginPageState extends State<LoginPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -156,9 +158,27 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-    _showMessage(context, 'Your login details are ready to submit.');
+
+    setState(() => _isSubmitting = true);
+    try {
+      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
+      if (!mounted) return;
+      final email = credential.user?.email;
+      _showMessage(
+        context,
+        email == null ? 'Signed in successfully.' : 'Signed in as $email.',
+      );
+    } on FirebaseAuthException catch (error) {
+      if (!mounted) return;
+      _showMessage(context, _authErrorMessage(error));
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
   }
 
   @override
@@ -209,8 +229,14 @@ class _LoginPageState extends State<LoginPage> {
             ),
             const SizedBox(height: 28),
             FilledButton(
-              onPressed: _submit,
-              child: const Text('Log in'),
+              onPressed: _isSubmitting ? null : _submit,
+              child: _isSubmitting
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Log in'),
             ),
           ],
         ),
@@ -238,6 +264,7 @@ class _RegistrationPageState extends State<RegistrationPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -247,9 +274,30 @@ class _RegistrationPageState extends State<RegistrationPage> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-    _showMessage(context, 'Your registration details are ready to submit.');
+
+    setState(() => _isSubmitting = true);
+    try {
+      final credential = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(
+            email: _emailController.text.trim(),
+            password: _passwordController.text,
+          );
+      if (!mounted) return;
+      final email = credential.user?.email;
+      _showMessage(
+        context,
+        email == null
+            ? 'Account created successfully.'
+            : 'Account created successfully for $email.',
+      );
+    } on FirebaseAuthException catch (error) {
+      if (!mounted) return;
+      _showMessage(context, _authErrorMessage(error));
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
   }
 
   @override
@@ -314,8 +362,14 @@ class _RegistrationPageState extends State<RegistrationPage> {
             ),
             const SizedBox(height: 24),
             FilledButton(
-              onPressed: _submit,
-              child: const Text('Create account'),
+              onPressed: _isSubmitting ? null : _submit,
+              child: _isSubmitting
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Create account'),
             ),
           ],
         ),
@@ -490,4 +544,33 @@ void _showMessage(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(message)));
+}
+
+String _authErrorMessage(FirebaseAuthException error) {
+  switch (error.code) {
+    case 'email-already-in-use':
+      return 'An account already exists for this email address.';
+    case 'invalid-email':
+      return 'Enter a valid email address.';
+    case 'weak-password':
+      return 'Choose a stronger password.';
+    case 'operation-not-allowed':
+      return 'Email/password sign-in is not enabled for this Firebase project.';
+    case 'user-not-found':
+    case 'wrong-password':
+    case 'invalid-credential':
+    case 'invalid-login-credentials':
+      return 'The email or password is incorrect.';
+    case 'user-disabled':
+      return 'This account has been disabled.';
+    case 'too-many-requests':
+      return 'Too many attempts. Please wait and try again.';
+    case 'network-request-failed':
+      return 'Could not reach Firebase. Check your internet connection.';
+    case 'unauthorized-domain':
+      return 'This website is not authorized in Firebase Authentication. '
+          'Add its domain under Authentication settings > Authorized domains.';
+    default:
+      return error.message ?? 'Authentication failed. Please try again.';
+  }
 }
